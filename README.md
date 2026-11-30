@@ -12,6 +12,12 @@ A market dashboard covering stocks, the S&P 500, Bitcoin and gold, with automati
 - **Stock table** (sortable, with search), a sector heatmap, cross-asset returns and a correlation matrix.
 - Data refreshes every 60 seconds.
 
+## Market clock, pre/post-market and earnings
+
+- **NYSE clock** (top of the main screen; compact version in day trading): session status (pre-market, regular session, after-hours, closed), per-second countdown to the next event (to pre-market, to open, to close, to the end of after-hours) and separately to the regular-session open. A day timeline (04:00–20:00 NY) with a "now" marker, times in New York and in your time zone. NYSE holidays and shortened days for 2026–2027 are built in (`src/lib/ta.ts`, `NYSE_HOLIDAYS` / `NYSE_EARLY_CLOSE`; update yearly).
+- **Pre-market / after-hours** (`/api/extended`): extended-hours price and change for "My stocks", mega-caps and SPY/QQQ/IWM, refreshed every 15 s. It switches between pre and post on its own, sorted by move size. "My stocks" cards and the chart header show a "Pre / Post" line.
+- **Earnings calendar** (`/api/earnings`) for 5 trading days: before the open ☀ / after the close ☾, market cap, EPS estimate, reported EPS and surprise, EPS a year ago; tabs "Today / Tomorrow / Week / ★ Mine". Day trading and the chart warn when the selected stock reports soon. Sources: the Nasdaq earnings calendar plus Yahoo `sp_earnings` (the same request yfinance sends).
+
 ## Live mode
 
 - **Crypto (BTC, ETH, SOL)**: tick prices from the public Binance WebSocket, straight to the browser, refreshed every second.

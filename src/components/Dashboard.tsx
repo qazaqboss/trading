@@ -11,6 +11,8 @@ import { SymbolSearch, UsStocksPanel, Watchlist } from "./LivePanels";
 import DayTrading, { ChartToolbar } from "./DayTrading";
 import { FundamentalsPanel, MarketNewsPanel, TickerNewsPanel } from "./FinPanels";
 import IpoPanel from "./IpoPanel";
+import { EarningsBadge, EarningsPanel, ExtendedPanel, MarketClock, relevantExt, useEarnings, useExtended } from "./MarketPanels";
+import { STOCKS } from "@/lib/assets";
 import TradingChart, { type Indicators } from "./TradingChart";
 import { useCandles } from "@/lib/candles";
 import {
@@ -131,6 +133,18 @@ export default function Dashboard() {
   );
 
   const assets = useMemo(() => data?.assets.map(applyLive) ?? [], [data, applyLive]);
+
+  /* ── pre-market / after-hours + earnings ── */
+  const extSymbols = useMemo(
+    () => [...new Set([...watch.list, ...STOCKS.map((s) => s.symbol), "SPY", "QQQ", "IWM", selected])].filter((s) => /^[A-Z][A-Z0-9.\-]{0,9}$/.test(s) && !s.endsWith("-USD")),
+    [watch.list, selected],
+  );
+  const ext = useExtended(extSymbols);
+  const earnings = useEarnings();
+  const extLines = useMemo(
+    () => Object.fromEntries(watch.list.map((s) => [s, relevantExt(ext.items[s], session)])),
+    [watch.list, ext.items, session],
+  );
 
   /* ── ideas for "My stocks" that are outside the built-in universe ── */
   const [watchAssets, setWatchAssets] = useState<Record<string, Asset>>({});
@@ -301,6 +315,9 @@ export default function Dashboard() {
           <Skeleton />
         ) : (
           <>
+            {/* NYSE clock: countdown to pre-market / open / close / after-hours */}
+            <MarketClock />
+
             {/* Core markets */}
             <div className="grid gap-4 lg:grid-cols-3">
               {HERO.map((s) => {
@@ -316,7 +333,7 @@ export default function Dashboard() {
             </div>
 
             {/* Watchlist */}
-            <Watchlist symbols={watch.list} quotes={quotes} onOpen={openSymbol} onRemove={watch.toggle} selected={selected} />
+            <Watchlist symbols={watch.list} quotes={quotes} onOpen={openSymbol} onRemove={watch.toggle} selected={selected} ext={extLines} />
 
             {/* Chart + detail */}
             {asset && (
@@ -347,6 +364,18 @@ export default function Dashboard() {
                       <div className="mt-1 flex items-baseline gap-3">
                         <LivePrice value={asset.m.price} className="neon-text text-3xl font-semibold" />
                         <Change v={asset.m.ch1d} className="text-sm font-semibold" />
+                        {(() => {
+                          const x = relevantExt(ext.items[asset.symbol], session);
+                          return x ? (
+                            <span className="tnum text-xs">
+                              <span className={x.kind === "pre" ? "text-warn" : "text-neon-purple"}>{x.kind === "pre" ? "Премаркет" : "Постмаркет"}</span>{" "}
+                              <span className="text-ink">{fmtPrice(x.price)}</span> <Change v={x.chPct} />
+                            </span>
+                          ) : null;
+                        })()}
+                      </div>
+                      <div className="mt-1">
+                        <EarningsBadge symbol={asset.symbol} data={earnings} />
                       </div>
                     </div>
                   </div>
@@ -382,6 +411,12 @@ export default function Dashboard() {
                 </div>
               </section>
             )}
+
+            {/* Earnings calendar + extended-hours movers */}
+            <div className="grid gap-4 lg:grid-cols-2">
+              <EarningsPanel onOpen={openSymbol} mine={watch.list} data={earnings} />
+              <ExtendedPanel symbols={extSymbols} ext={ext.items} session={session} onOpen={openSymbol} mine={watch.list} />
+            </div>
 
             {/* Fundamentals + news for the selected asset */}
             {asset && (

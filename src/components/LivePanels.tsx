@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { fmtNum } from "@/lib/format";
+import { fmtNum, fmtPrice } from "@/lib/format";
 import { useLiveQuotes } from "@/lib/live";
 import type { LiveQuote, Mover } from "@/lib/types";
 import { Change, LivePrice, SectionTitle, Segmented, Sparkline } from "./ui";
@@ -155,12 +155,14 @@ export function Watchlist({
   onOpen,
   onRemove,
   selected,
+  ext = {},
 }: {
   symbols: string[];
   quotes: Record<string, LiveQuote>;
   onOpen: (s: string, name?: string) => void;
   onRemove: (s: string) => void;
   selected: string;
+  ext?: Record<string, { kind: "pre" | "post"; price: number; chPct: number } | null>;
 }) {
   return (
     <section className="card p-5">
@@ -191,6 +193,13 @@ export function Watchlist({
               </div>
               <div className="truncate text-[11px] text-faint">{q?.name ?? "…"}</div>
               <div className="mt-1 text-lg font-semibold">{q ? <LivePrice value={q.price} /> : <span className="text-faint">—</span>}</div>
+              {ext[s] && (
+                <div className="tnum flex items-baseline gap-1.5 text-[11px]">
+                  <span className={ext[s]!.kind === "pre" ? "text-warn" : "text-neon-purple"}>{ext[s]!.kind === "pre" ? "Пре" : "Пост"}</span>
+                  <span className="text-ink">{fmtPrice(ext[s]!.price)}</span>
+                  <Change v={ext[s]!.chPct} />
+                </div>
+              )}
               <div className="mt-1">
                 <Sparkline data={q?.spark ?? []} width={140} height={26} fill={false} responsive />
               </div>

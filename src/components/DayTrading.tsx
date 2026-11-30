@@ -4,9 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import { useCandles } from "@/lib/candles";
 import { fmtNum, fmtPct, fmtPrice, upDown } from "@/lib/format";
 import { useLiveQuotes } from "@/lib/live";
-import { TF_LABEL, dayStats, followsUsHours, nyClock, scanSignals, usSessionAt, type DayStats, type TradeSignal } from "@/lib/ta";
+import { TF_LABEL, dayStats, followsUsHours, scanSignals, type DayStats, type TradeSignal } from "@/lib/ta";
 import type { LiveQuote, Timeframe } from "@/lib/types";
 import { DayFundamentals, TickerNewsPanel } from "./FinPanels";
+import { EarningsBadge, MarketClock, relevantExt, useEarnings, useExtended } from "./MarketPanels";
+import { useUsSession } from "@/lib/live";
 import TradingChart, { type Indicators, type Level } from "./TradingChart";
 import { Change, LivePrice, Pill, SectionTitle, Segmented, Sparkline } from "./ui";
 
@@ -71,41 +73,6 @@ export function ChartToolbar({
 }
 
 /* ───────────── New York session clock ───────────── */
-
-function useNow(ms = 1000) {
-  const [now, setNow] = useState<number | null>(null);
-  useEffect(() => {
-    const first = setTimeout(() => setNow(Date.now()), 0);
-    const id = setInterval(() => setNow(Date.now()), ms);
-    return () => {
-      clearTimeout(first);
-      clearInterval(id);
-    };
-  }, [ms]);
-  return now;
-}
-
-const hm = (m: number) => `${Math.floor(m / 60)}ч ${String(m % 60).padStart(2, "0")}м`;
-
-function SessionClock() {
-  const now = useNow();
-  if (!now) return null;
-  const t = Math.floor(now / 1000);
-  const { mins } = nyClock(t);
-  const s = usSessionAt(t);
-  const nyTime = new Date(now).toLocaleTimeString("ru-RU", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  const next =
-    s === "open" ? `до закрытия ${hm(960 - mins)}` : s === "pre" ? `до открытия ${hm(570 - mins)}` : s === "post" ? `постмаркет ещё ${hm(1200 - mins)}` : "биржа закрыта";
-  const tone = s === "open" ? "up" : s === "closed" ? "neutral" : "warn";
-  return (
-    <div className="flex items-center gap-2 text-xs">
-      <span className="text-faint">Нью-Йорк</span>
-      <span className="tnum neon-text">{nyTime}</span>
-      <Pill tone={tone}>{{ open: "Торги", pre: "Премаркет", post: "Постмаркет", closed: "Закрыто" }[s]}</Pill>
-      <span className="text-muted">{next}</span>
-    </div>
-  );
-}
 
 /* ───────────── Day stats ───────────── */
 
@@ -340,6 +307,10 @@ export default function DayTrading({
 
   const scanSymbols = useMemo(() => [...new Set([...DAY_LIST, ...watchlist])], [watchlist]);
   const { quotes } = useLiveQuotes(scanSymbols, 5000);
+  const earnings = useEarnings();
+  const session = useUsSession();
+  const extData = useExtended(/^[A-Z][A-Z0-9.\-]{0,9}$/.test(symbol) && !symbol.endsWith("-USD") ? [symbol] : []);
+  const extNow = relevantExt(extData.items[symbol], session);
 
   const st = useMemo(() => dayStats(levelCandles, daily.candles, symbol), [levelCandles, daily.candles, symbol]);
   const signals = useMemo(() => (tf === "1d" || tf === "1wk" ? [] : scanSignals(intra.candles, symbol, st)), [intra.candles, symbol, st, tf]);
@@ -368,8 +339,15 @@ export default function DayTrading({
           {intra.name && <span className="max-w-[260px] truncate text-xs text-muted">{intra.name}</span>}
           {intra.source === "demo" && <Pill tone="warn">DEMO</Pill>}
           {intra.source === "binance" && <Pill tone="brand">Binance</Pill>}
+          <EarningsBadge symbol={symbol} data={earnings} />
+          {extNow && (
+            <span className="tnum text-xs">
+              <span className={extNow.kind === "pre" ? "text-warn" : "text-neon-purple"}>{extNow.kind === "pre" ? "Премаркет" : "Постмаркет"}</span>{" "}
+              <span className="text-ink">{fmtPrice(extNow.price)}</span> <Change v={extNow.chPct} />
+            </span>
+          )}
         </div>
-        <SessionClock />
+        <MarketClock compact />
       </div>
 
       <div className="flex flex-wrap gap-1.5">

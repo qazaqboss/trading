@@ -171,3 +171,28 @@ export interface GhStock {
   pct?: number;
   volume?: number;
 }
+
+export interface ExtQuote {
+  symbol: string;
+  name?: string;
+  state?: string; // Yahoo marketState: PRE, REGULAR, POST, POSTPOST, PREPRE, CLOSED
+  regular: number; // last regular-session price
+  prevClose: number;
+  pre?: { price: number; chPct: number };
+  post?: { price: number; chPct: number };
+}
+
+export interface EarningsItem {
+  symbol: string;
+  company: string;
+  date: string; // YYYY-MM-DD (ET)
+  time: "bmo" | "amc" | "unknown"; // before market open / after market close
+  marketCap?: number;
+  epsEstimate?: number;
+  epsActual?: number;
+  surprisePct?: number;
+  lastYearEps?: number;
+  numEstimates?: number;
+  fiscalQuarter?: string;
+  source: string;
+}

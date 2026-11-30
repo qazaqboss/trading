@@ -26,13 +26,129 @@ export function nyClock(tSec: number): { date: string; mins: number; weekday: st
 export type UsSession = "pre" | "open" | "post" | "closed";
 
 /** US equity session by New York clock (weekends closed; exchange holidays are not modelled). */
+/* ───────────── NYSE calendar ───────────── */
+
+/** Full-day NYSE closures (official schedule; update yearly). */
+export const NYSE_HOLIDAYS: Record<string, string> = {
+  "2025-12-25": "Рождество",
+  "2026-01-01": "Новый год",
+  "2026-01-19": "День Мартина Лютера Кинга",
+  "2026-02-16": "День президентов",
+  "2026-04-03": "Страстная пятница",
+  "2026-05-25": "День памяти",
+  "2026-06-19": "Джунтин",
+  "2026-07-03": "День независимости (перенос)",
+  "2026-09-07": "День труда",
+  "2026-11-26": "День благодарения",
+  "2026-12-25": "Рождество",
+  "2027-01-01": "Новый год",
+  "2027-01-18": "День Мартина Лютера Кинга",
+  "2027-02-15": "День президентов",
+  "2027-03-26": "Страстная пятница",
+  "2027-05-31": "День памяти",
+  "2027-06-18": "Джунтин (перенос)",
+  "2027-07-05": "День независимости (перенос)",
+  "2027-09-06": "День труда",
+  "2027-11-25": "День благодарения",
+  "2027-12-24": "Рождество (перенос)",
+};
+
+/** Shortened sessions: regular trading ends 13:00 ET, after-hours at 17:00 ET. */
+export const NYSE_EARLY_CLOSE: Record<string, string> = {
+  "2026-11-27": "после Дня благодарения",
+  "2026-12-24": "Сочельник",
+  "2027-11-26": "после Дня благодарения",
+};
+
+const isWeekend = (weekday: string) => weekday === "Sat" || weekday === "Sun";
+
+/** Minutes after midnight ET for each session boundary on a given NY date. */
+function bounds(date: string) {
+  const early = date in NYSE_EARLY_CLOSE;
+  return { pre: 240, open: 570, close: early ? 780 : 960, postEnd: early ? 1020 : 1200, early };
+}
+
+/** US equity session by New York clock, honouring weekends, NYSE holidays and early closes. */
 export function usSessionAt(tSec: number): UsSession {
-  const { mins, weekday } = nyClock(tSec);
-  if (weekday === "Sat" || weekday === "Sun") return "closed";
-  if (mins >= 240 && mins < 570) return "pre";
-  if (mins >= 570 && mins < 960) return "open";
-  if (mins >= 960 && mins < 1200) return "post";
+  const { date, mins, weekday } = nyClock(tSec);
+  if (isWeekend(weekday) || date in NYSE_HOLIDAYS) return "closed";
+  const b = bounds(date);
+  if (mins >= b.pre && mins < b.open) return "pre";
+  if (mins >= b.open && mins < b.close) return "open";
+  if (mins >= b.close && mins < b.postEnd) return "post";
   return "closed";
+}
+
+/** New York wall-clock time → unix seconds (DST-aware, no server APIs needed). */
+export function nyToUnix(date: string, mins: number): number {
+  const [y, m, d] = date.split("-").map(Number);
+  const guess = Date.UTC(y, m - 1, d, Math.floor(mins / 60), mins % 60) / 1000;
+  const back = nyClock(guess);
+  const [by, bm, bd] = back.date.split("-").map(Number);
+  const wall = Date.UTC(by, bm - 1, bd, Math.floor(back.mins / 60), back.mins % 60) / 1000;
+  return guess - (wall - guess);
+}
+
+const addDays = (date: string, n: number) => {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+};
+const weekdayOf = (date: string) => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(`${date}T12:00:00Z`).getUTCDay()];
+export const isTradingDay = (date: string) => !isWeekend(weekdayOf(date)) && !(date in NYSE_HOLIDAYS);
+
+export function nextTradingDay(date: string, includeSame = false): string {
+  let d = includeSame ? date : addDays(date, 1);
+  for (let i = 0; i < 15 && !isTradingDay(d); i++) d = addDays(d, 1);
+  return d;
+}
+
+export interface MarketSchedule {
+  now: number;
+  session: UsSession;
+  today: string; // NY date
+  todayNote: string | null; // holiday / weekend / early close
+  day: string; // trading day the timeline refers to (today, or the next one)
+  preOpen: number;
+  open: number;
+  close: number;
+  postClose: number;
+  early: boolean;
+  next: { label: string; at: number }; // next boundary
+  nextOpen: number; // next regular-session open
+  upcomingHolidays: { date: string; name: string }[];
+}
+
+/** Everything the market clock needs: session, boundaries for the relevant day and the next event. */
+export function marketSchedule(nowSec: number): MarketSchedule {
+  const { date: today, weekday } = nyClock(nowSec);
+  const session = usSessionAt(nowSec);
+  let day = nextTradingDay(today, true);
+  const endOf = (d: string) => nyToUnix(d, bounds(d).postEnd);
+  if (day === today && nowSec >= endOf(today)) day = nextTradingDay(today);
+  const b = bounds(day);
+  const t = { preOpen: nyToUnix(day, b.pre), open: nyToUnix(day, b.open), close: nyToUnix(day, b.close), postClose: nyToUnix(day, b.postEnd) };
+  const next =
+    nowSec < t.preOpen
+      ? { label: "до премаркета", at: t.preOpen }
+      : nowSec < t.open
+        ? { label: "до открытия", at: t.open }
+        : nowSec < t.close
+          ? { label: "до закрытия", at: t.close }
+          : { label: "до конца постмаркета", at: t.postClose };
+  const nextOpen = nowSec < t.open ? t.open : nyToUnix(nextTradingDay(day), 570);
+  const todayNote =
+    today in NYSE_HOLIDAYS
+      ? `Праздник: ${NYSE_HOLIDAYS[today]} — биржа закрыта`
+      : isWeekend(weekday)
+        ? "Выходной — биржа закрыта"
+        : today in NYSE_EARLY_CLOSE
+          ? `Сокращённый день (${NYSE_EARLY_CLOSE[today]}): торги до 13:00, постмаркет до 17:00 ET`
+          : null;
+  const upcomingHolidays = Object.entries(NYSE_HOLIDAYS)
+    .filter(([d]) => d > today)
+    .slice(0, 3)
+    .map(([date, name]) => ({ date, name }));
+  return { now: nowSec, session, today, todayNote, day, ...t, early: b.early, next, nextOpen, upcomingHolidays };
 }
 
 /** US-listed instruments follow NYSE hours; crypto, futures and FX are treated as 24h with UTC days. */
